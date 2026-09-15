@@ -74,9 +74,9 @@ def genuine_filter(hashes: list[str]) -> dict:
     return {"terms": {"prompt_hash": hashes}}
 
 
-def load_queries() -> list[dict]:
+def load_queries(path: Path = QUERY_SET) -> list[dict]:
     rows = []
-    for line in QUERY_SET.read_text().splitlines():
+    for line in path.read_text().splitlines():
         line = line.strip()
         if not line:
             continue
@@ -348,12 +348,22 @@ def main() -> int:
         help="inference endpoint for the ablation index",
     )
     parser.add_argument("--show-misses", action="store_true")
+    parser.add_argument(
+        "--queries",
+        type=Path,
+        default=QUERY_SET,
+        help=(
+            "labelled query set (default: memory-queries.jsonl, which "
+            "targets the organic corpus; use session-queries.jsonl with "
+            "--user devsession for the reproducible seeded one)"
+        ),
+    )
     add_window_args(parser)
     args = parser.parse_args()
 
     try:
         es = Elastic()
-        queries = load_queries()
+        queries = load_queries(args.queries)
         # Genuine documents only, inside whatever window was requested.
         # Every strategy sees this same set - see genuine_filter above.
         window = window_from_args(args, classes=(CLASS_GENUINE,))
