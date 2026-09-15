@@ -197,6 +197,30 @@ Three dashboards are provisioned in the project's Kibana
 | **EIS Proxy - Reliability & Performance** | Error rate, p95 latency, TTFB per model | Measured at the proxy, includes EIS time |
 | **EIS Proxy - Query Analytics** | What developers ask, conversation depth, tool use | Content panels need `capture_requests=true` |
 | **EIS Proxy - Cost & Spend (ECU)** | Inference spend by model and user, chargeback tables | Derived from `model_pricing`; set real rates first |
+| **EIS Proxy - Agent Memory Recall** | Whether the assistant uses memory, and whether it finds anything | Empty until `recall_past_work` is called; see below |
+
+**Reading the memory recall dashboard.** Defined separately in
+[dashboards-memory.tf](../terraform/modules/elastic/dashboards-memory.tf) so
+it cannot disturb the four above. One row per recall invocation.
+
+The panel worth reading weekly is **zero-result queries** - topics a
+developer expected to find and did not. That is where the corpus is thin,
+and it is more actionable than any aggregate rate.
+
+Two caveats when interpreting it:
+
+- A zero result means *nothing cleared the relevance floor*
+  (`memory_min_score`, default 5.0), not *nothing exists*. Without the floor
+  every query returns something, however unrelated.
+- **The floor is a mitigation, not a guarantee.** ELSER scores are not
+  calibrated probabilities. Measured here, an out-of-corpus question about
+  Kubernetes still scored 18.25 - higher than genuinely relevant
+  questions - because the corpus contains infrastructure vocabulary. Expect
+  some irrelevant hits to survive, and re-derive the threshold with
+  `python3 eval/calibrate-floor.py` as the corpus grows.
+
+The **average top score** panel is the early warning for that: a steady
+decline means the floor is due a re-run.
 
 **Which model actually ran.** Aliases carry no version, so `model_alias`
 alone cannot tell you what served a request once an alias is repointed.
