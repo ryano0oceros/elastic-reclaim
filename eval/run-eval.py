@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Score retrieval strategies for agent memory against a labelled query set.
 
-The blog post's original quality claim was a single transcript. This replaces
-it with recall@1, recall@5 and MRR over eval/memory-queries.jsonl, computed
-against the live corpus, for five strategies:
+Whether `recall_past_work` actually finds the right prior exchange is an
+empirical question, and a working demo does not answer it. This measures
+recall@1, recall@5 and MRR over eval/memory-queries.jsonl against the live
+corpus, for five strategies:
 
     bm25-prompt        lexical over the prompt only  (the naive baseline)
     bm25-prompt-answer lexical over prompt + response
     elser-memo         semantic over the embedded memo field (SHIPPED)
-    elser-prompt-only  semantic over a prompt-only embedding (the version
-                       that failed; kept as evidence, see --with-ablation)
+    elser-prompt-only  semantic over a prompt-only embedding - the mapping
+                       this project started with, kept as a comparison
+                       (see --with-ablation)
     hybrid-rrf         bm25 + elser combined with reciprocal rank fusion
 
 Usage:
@@ -21,6 +23,10 @@ Usage:
 Every strategy collapses on prompt_hash, matching what recall_past_work does
 in production - without it the metrics measure agent-loop duplication rather
 than retrieval quality.
+
+Re-run this after changing the memory mapping, the memo composition, or the
+retrieval query. The absolute numbers depend on your own corpus; what
+transfers is the comparison between strategies on the same data.
 """
 
 from __future__ import annotations
@@ -52,12 +58,12 @@ K = 5
 # measures corpus composition instead of retrieval.
 #
 # This bit them once already: the ablation index is built from genuine
-# documents only, while the live stream also holds smoke-test rows and 30
-# documents of meta-work (this blog post, written through the agent being
-# measured). Scored as-is, prompt-only embedding "won" - not because it
-# retrieves better, but because it was searching a third as many documents
-# with none of the distractors. Ten of 47 queries had their top slot taken by
-# a meta-work document.
+# documents only, while the live stream also holds smoke-test rows and
+# dozens of documents of meta-work - analysing the corpus through the agent
+# writes new documents into the corpus. Scored as-is, prompt-only embedding
+# "won" - not because it retrieves better, but because it was searching a
+# fraction as many documents with none of the distractors. Ten of 47 queries
+# had their top slot taken by a meta-work document.
 #
 # So the live-stream strategies are restricted to the same genuine set. The
 # filter is by prompt_hash rather than by a stored field because corpus class
@@ -200,9 +206,10 @@ def hybrid_rrf(es: Elastic, query: str, pool: dict, size: int = K) -> list[str]:
 def build_ablation_index(es: Elastic, inference_id: str) -> int:
     """Rebuild the prompt-only ELSER index from the live corpus.
 
-    The blog post claims prompt-only embedding retrieves nonsense, on the
-    evidence of one bad result seen during development. This reconstructs
-    that mapping so the claim can be quantified rather than asserted.
+    Prompt-only embedding was this project's first mapping, abandoned after
+    it returned confidently irrelevant results in manual testing. This
+    reconstructs it so the decision can be quantified rather than assumed -
+    and it does not straightforwardly lose, which is why it is kept.
     """
     try:
         es.request(f"/{ABLATION_INDEX}", method="DELETE")
