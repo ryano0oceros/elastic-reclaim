@@ -314,6 +314,42 @@ scripts/dev-setup.sh alice
 In a session: *"have I asked about telemetry.py before?"* → the model calls
 `recall_past_work`, which semantic-searches that developer's own history.
 
+### Seeding a fresh deployment
+
+A new project's memory index is empty, so recall returns nothing until
+people have used the proxy for a while. To demonstrate the feature (or to
+have something for the retrieval eval to score) seed it:
+
+```bash
+set -a; source dev-config-alice/eis-proxy.env; set +a
+python3 scripts/seed-memory.py                      # dry run - prints the plan
+python3 scripts/seed-memory.py --apply --user demo
+```
+
+Seeding defaults to the cheapest available alias (`gemini-flash`) and
+refuses a flagship model without `--allow-expensive`. This is throwaway
+traffic that exists only to populate an index - at list prices the same
+eight exchanges cost about 6.7x more on `claude-opus`, and the seeded
+content is no better for it. Attribute it to a `--user` you can filter out
+later rather than to a real developer.
+
+Requires `capture_requests = true`; memory documents are written from the
+same path as captures.
+
+### Measuring the corpus
+
+```bash
+python3 scripts/corpus-stats.py --format text   # spend, volume, amplification
+python3 eval/run-eval.py                        # retrieval quality
+```
+
+`corpus-stats.py` classifies traffic (genuine / synthetic smoke tests /
+meta-work / client housekeeping) and reports each separately - it never
+deletes. `eval/run-eval.py` scores retrieval strategies against
+`eval/memory-queries.jsonl`; re-run it after changing the memory mapping or
+the recall query. Both read Elasticsearch credentials from Terraform state,
+or from `ES_URL` + `ES_API_KEY` if you set them.
+
 Operational notes:
 
 - **Recall is scoped to the calling developer** (`term` filter on `user`).
@@ -322,8 +358,10 @@ Operational notes:
   whose history to read - it does not authenticate. The bearer token is what
   authorizes the call. SSO would fix both together.
 - **Results collapse on a prompt hash.** One developer question drives many
-  requests inside an agent loop; the raw corpus held 132 rows for 30 distinct
-  questions, so uncollapsed recall returns the same item repeatedly.
+  requests inside an agent loop - measured amplification on this deployment
+  is roughly 7-9 captured exchanges per distinct question - so uncollapsed
+  recall returns the same item repeatedly. `scripts/corpus-stats.py` reports
+  the current ratio.
 - **Embedding spend does not appear in the Cost & Spend dashboard.**
   `semantic_text` embeds inside Elasticsearch at ingest, not through the
   proxy, so those tokens bypass the proxy's telemetry and show up only in
