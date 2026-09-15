@@ -38,6 +38,13 @@ class Settings(BaseSettings):
     # Semantically searchable record of past exchanges, queried back by the
     # MCP recall tool. Same content class as captures, same toggle.
     memory_data_stream: str = "eis-agent-memory"
+    # One event per recall_past_work invocation: who asked, what they asked,
+    # how many hits came back. Written whenever the tool is called, including
+    # when capture is off - it records the *use* of memory, not its content,
+    # and "nobody calls the tool" is the answer worth knowing either way.
+    # The query text is the developer's own words, so retention matches
+    # captures rather than usage metadata.
+    memory_recall_data_stream: str = "eis-agent-memory-recall"
     # Host allowlist for the MCP endpoint. Empty (the default) disables
     # DNS-rebinding protection, which otherwise rejects every Host header
     # including the load balancer's. Set it to pin Hosts as defence in depth.

@@ -12,12 +12,14 @@ any Elastic access of their own.
 """
 
 import logging
+import time
 from typing import Any
 
 import httpx
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 
+from app import telemetry
 from app.config import Settings
 
 logger = logging.getLogger("eis-proxy.memory")
@@ -48,7 +50,16 @@ async def search_memory(
         # One question produces many agent-loop requests; collapse so recall
         # returns distinct questions rather than the same one repeatedly.
         "collapse": {"field": "prompt_hash"},
-        "_source": ["@timestamp", "topic", "prompt", "response", "model_alias"],
+        "_source": [
+            "@timestamp",
+            "topic",
+            "prompt",
+            "response",
+            "model_alias",
+            # Not shown to the model - carried so the recall telemetry event
+            # can record which exchanges were surfaced.
+            "prompt_hash",
+        ],
     }
     response = await client.post(
         url, json=body, headers={"Authorization": f"ApiKey {settings.elastic_api_key}"}
@@ -68,6 +79,7 @@ async def search_memory(
             "topic": h["_source"].get("topic"),
             "you_asked": h["_source"].get("prompt"),
             "answer_excerpt": (h["_source"].get("response") or "")[:600],
+            "prompt_hash": h["_source"].get("prompt_hash"),
         }
         for h in hits
     ]
@@ -103,13 +115,35 @@ def build_mcp_server(get_client, settings: Settings) -> MCPServer:
         client = get_client()
         if client is None:
             return "Memory is unavailable: the proxy is still starting up."
+        started = time.monotonic()
         try:
             results = await search_memory(
                 client, settings, user=user, query=query, limit=limit
             )
         except Exception:
             logger.warning("recall_past_work failed", exc_info=True)
+            telemetry.emit_recall(
+                client,
+                settings,
+                user=user,
+                query=query,
+                hits=[],
+                latency_ms=(time.monotonic() - started) * 1000,
+                status="error",
+            )
             return "Memory search failed; continue without it."
+        # Emitted for hits and misses alike. A query that found nothing is
+        # the signal worth having - it marks a topic the developer expected
+        # to be there.
+        telemetry.emit_recall(
+            client,
+            settings,
+            user=user,
+            query=query,
+            hits=results,
+            latency_ms=(time.monotonic() - started) * 1000,
+            status="success",
+        )
         if not results:
             return f"No past conversations found for {user!r} matching that topic."
         lines = [f"{len(results)} past exchange(s) for {user!r}:\n"]

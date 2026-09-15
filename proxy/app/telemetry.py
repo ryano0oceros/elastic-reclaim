@@ -343,6 +343,56 @@ class UsageCollector:
         }
 
 
+def emit_recall(
+    client: httpx.AsyncClient | None,
+    settings: Settings,
+    *,
+    user: str,
+    query: str,
+    hits: list[dict],
+    latency_ms: float,
+    status: str,
+) -> None:
+    """Record one recall_past_work invocation.
+
+    Answers questions the memory corpus itself cannot: does the model ever
+    call the tool, does it get anything back, and what does it ask for when
+    it does. A feature nobody invokes and a feature that always returns
+    nothing look identical from the memory index alone.
+
+    Zero-hit queries are the most useful row here - they mark topics a
+    developer expected to find and did not, which is where the corpus is
+    thin. So `hit_count: 0` is written deliberately rather than skipped.
+
+    Unlike completions this is not gated on capture_llm_traffic: the event
+    is about tool usage. It does carry the query string, which is developer
+    text, so the stream's retention matches captures.
+    """
+    if client is None:
+        return
+    doc = {
+        "@timestamp": datetime.now(timezone.utc).isoformat(),
+        "user": user,
+        # The model's search string, not the developer's prompt - what the
+        # assistant decided to look for is the interesting artifact.
+        "query": query[:_MAX_USER_PROMPT_CHARS],
+        "hit_count": len(hits),
+        "zero_results": not hits,
+        "latency_ms": round(latency_ms, 1),
+        "status": status,
+        # Which exchanges were surfaced, so a recalled answer can be traced
+        # back to the turn that produced it.
+        "returned_prompt_hashes": [
+            h["prompt_hash"] for h in hits if h.get("prompt_hash")
+        ],
+        "top_score": hits[0].get("score") if hits else None,
+        # Recall is only worth its tokens if the top hit is actually good;
+        # the score distribution is what tells you whether to tune.
+        "min_score": hits[-1].get("score") if hits else None,
+    }
+    _submit(client, settings, settings.memory_recall_data_stream, doc)
+
+
 def emit(
     client: httpx.AsyncClient | None,
     settings: Settings,

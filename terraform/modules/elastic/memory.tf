@@ -63,3 +63,63 @@ resource "elasticstack_elasticsearch_index_template" "memory" {
     password  = local.elasticsearch_connection.password
   }
 }
+
+# Recall usage: one document per recall_past_work invocation.
+#
+# The memory index records what *could* be recalled; this records what
+# actually was. Without it there is no way to distinguish a feature nobody
+# invokes from one that is invoked constantly and returns nothing - both
+# look like an untouched memory index.
+#
+# Written whenever the tool is called, including when capture_requests is
+# off: this is usage metadata about the tool, not conversation content. It
+# does carry the model's query string (developer text), so retention matches
+# captures at 30 days rather than usage metadata's 180.
+resource "elasticstack_elasticsearch_index_template" "memory_recall" {
+  name           = "${var.project_name}-memory-recall"
+  index_patterns = ["eis-agent-memory-recall*"]
+  data_stream {}
+  # Above the memory template's 200: "eis-agent-memory-recall*" also matches
+  # "eis-agent-memory*", and the recall stream must not inherit the memory
+  # mapping - its `memo` semantic_text field would try to embed every
+  # recall event, billing inference on telemetry.
+  priority = 300
+
+  template {
+    lifecycle {
+      data_retention = "30d"
+    }
+    mappings = jsonencode({
+      properties = {
+        "@timestamp" = { type = "date" }
+        user         = { type = "keyword" }
+        # What the assistant decided to search for - not the developer's
+        # prompt. Text for full-text analysis, with a keyword subfield so
+        # repeated searches can be grouped. Long queries are not worth
+        # aggregating on, hence the ignore_above.
+        query = {
+          type   = "text"
+          fields = { keyword = { type = "keyword", ignore_above = 256 } }
+        }
+        hit_count = { type = "integer" }
+        # Denormalized from hit_count so the dashboard can filter and
+        # average on it directly - "what fraction of recalls found nothing"
+        # is the question this stream exists to answer.
+        zero_results = { type = "boolean" }
+        latency_ms   = { type = "float" }
+        status       = { type = "keyword" }
+        # Which exchanges were surfaced, so a recalled answer can be traced
+        # back to the turn that produced it.
+        returned_prompt_hashes = { type = "keyword" }
+        top_score              = { type = "float" }
+        min_score              = { type = "float" }
+      }
+    })
+  }
+
+  elasticsearch_connection {
+    endpoints = local.elasticsearch_connection.endpoints
+    username  = local.elasticsearch_connection.username
+    password  = local.elasticsearch_connection.password
+  }
+}

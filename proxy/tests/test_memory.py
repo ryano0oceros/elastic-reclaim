@@ -1,14 +1,21 @@
 """Agent memory: what gets recorded, and who can read it back."""
 
 import json
+from types import SimpleNamespace
 
 import httpx
 import pytest
 
+from app import telemetry
 from app.config import Settings
-from app.memory import search_memory
+from app.memory import build_mcp_server, search_memory
 from app.telemetry import UsageCollector
 from tests.test_main import AUTH, _client_with_handler, _success_handler
+
+
+def _ctx(headers):
+    """Minimal stand-in for the MCP Context, which only supplies headers."""
+    return SimpleNamespace(headers=headers)
 
 
 def _collector(capture=True, messages=None, content=("Use ELSER.",)):
@@ -169,3 +176,133 @@ def test_mcp_endpoint_is_served_at_the_mount_root(monkeypatch):
         )
         assert r.status_code == 200, r.text
         assert "mcp-session-id" in {k.lower() for k in r.headers}
+
+
+# --- recall telemetry -----------------------------------------------------
+#
+# Whether the model ever calls the tool, and whether it gets anything back,
+# cannot be answered from the memory index - these events are the only
+# record of it.
+
+
+def _recall_settings():
+    return Settings(
+        elastic_api_key="k", eis_endpoint_url="https://e.example.com",
+        proxy_api_key="t", eis_model_map={"claude": "c"},
+    )
+
+
+@pytest.mark.asyncio
+async def test_recall_event_records_hits_and_hashes():
+    written = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        written.append((str(request.url), json.loads(request.content)))
+        return httpx.Response(201, json={})
+
+    settings = _recall_settings()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        telemetry.emit_recall(
+            c, settings, user="alice", query="how does costing work",
+            hits=[{"prompt_hash": "aaa", "score": 9.1},
+                  {"prompt_hash": "bbb", "score": 4.2}],
+            latency_ms=123.456, status="success",
+        )
+        await telemetry.drain()
+
+    url, doc = written[0]
+    assert url.endswith("/eis-agent-memory-recall/_doc")
+    assert doc["user"] == "alice"
+    assert doc["query"] == "how does costing work"
+    assert doc["hit_count"] == 2
+    assert doc["zero_results"] is False
+    assert doc["returned_prompt_hashes"] == ["aaa", "bbb"]
+    assert doc["top_score"] == 9.1 and doc["min_score"] == 4.2
+    assert doc["latency_ms"] == 123.5
+
+
+@pytest.mark.asyncio
+async def test_zero_result_recall_is_still_recorded():
+    """The most informative row in the stream: a developer expected to find
+    something and did not, which is where the corpus is thin."""
+    written = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        written.append(json.loads(request.content))
+        return httpx.Response(201, json={})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        telemetry.emit_recall(
+            c, _recall_settings(), user="alice", query="kubernetes",
+            hits=[], latency_ms=10.0, status="success",
+        )
+        await telemetry.drain()
+
+    assert written[0]["hit_count"] == 0
+    assert written[0]["zero_results"] is True
+    assert written[0]["top_score"] is None
+
+
+@pytest.mark.asyncio
+async def test_recall_telemetry_is_emitted_on_search_failure():
+    """A broken memory index must still show up as attempted usage, or the
+    dashboard reads as 'nobody uses recall' instead of 'recall is down'."""
+    written = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/_search"):
+            return httpx.Response(500, json={"error": "boom"})
+        written.append(json.loads(request.content))
+        return httpx.Response(201, json={})
+
+    settings = _recall_settings()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        mcp = build_mcp_server(lambda: c, settings)
+        out = await mcp.call_tool(
+            "recall_past_work", {"query": "anything", "limit": 3},
+            context=_ctx({"x-eis-user": "alice"}),
+        )
+        await telemetry.drain()
+
+    assert "Memory search failed" in str(out.content)
+    assert written[0]["status"] == "error"
+    assert written[0]["hit_count"] == 0
+
+
+@pytest.mark.asyncio
+async def test_recall_tool_emits_telemetry_with_the_calling_user():
+    written = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/_search"):
+            return httpx.Response(200, json={"hits": {"hits": [{
+                "_score": 7.0,
+                "_source": {"@timestamp": "2026-09-01T12:00:00Z",
+                            "prompt": "p", "response": "r",
+                            "model_alias": "claude-sonnet",
+                            "prompt_hash": "h1"}}]}})
+        written.append(json.loads(request.content))
+        return httpx.Response(201, json={})
+
+    settings = _recall_settings()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        mcp = build_mcp_server(lambda: c, settings)
+        await mcp.call_tool(
+            "recall_past_work", {"query": "costing", "limit": 5},
+            context=_ctx({"x-eis-user": "bob"}),
+        )
+        await telemetry.drain()
+
+    assert written[0]["user"] == "bob"
+    assert written[0]["returned_prompt_hashes"] == ["h1"]
+
+
+def test_recall_results_do_not_leak_the_hash_to_the_model():
+    """prompt_hash is carried for telemetry, not for the assistant to read -
+    it is an internal identifier and would be noise in the tool output."""
+    import inspect
+
+    from app import memory as memory_module
+
+    source = inspect.getsource(memory_module.build_mcp_server)
+    assert "prompt_hash" not in source
