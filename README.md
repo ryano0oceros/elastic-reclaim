@@ -80,6 +80,50 @@ back into the same Elastic project - where three pre-canned Kibana
 dashboards visualize adoption, reliability, and (optionally) captured
 queries.
 
+## Quickstart: clone to working recall
+
+Four commands and roughly 20-25 minutes, most of it Terraform creating an
+Elasticsearch Serverless project and an ECS service while you wait.
+
+```bash
+# 1. Infrastructure (~15 min; creates the Elastic project, EIS endpoints,
+#    VPC/ALB/ECS, and the Kibana dashboards)
+cd terraform
+cp terraform.tfvars.example terraform.tfvars   # ec_api_key, ec_organization_id
+terraform init && terraform apply
+
+# 2. Build and ship the proxy (~4 min). The first apply starts ECS tasks
+#    before an image exists, so they fail to pull until this runs. Expected.
+cd .. && scripts/deploy.sh
+
+# 3. A developer bundle (instant)
+scripts/dev-setup.sh alice
+set -a; source dev-config-alice/eis-proxy.env; set +a
+
+# 4. See memory work end to end (~3 min)
+scripts/demo.sh
+```
+
+Step 4 seeds a short developer session, then asks the recall tool questions
+phrased nothing like it - *"how does the gateway know who is making a
+request"* retrieves an exchange stored as *"What does the proxy do with the
+X-EIS-User header"*. It also asks something the session never covered, to
+show the relevance floor rejecting it.
+
+> **Agent memory needs `capture_requests = true`** in `terraform.tfvars`.
+> It is off by default because it stores prompt and response content - see
+> [Security model](#security-model). Without it the proxy still works;
+> there is simply nothing to recall.
+
+Then point your editor at it:
+
+```bash
+opencode                      # uses dev-config-alice/opencode.json
+```
+
+Full operational detail (model catalog, dashboards, capture toggle, token
+rotation, costs, teardown): [docs/platform-team.md](docs/platform-team.md).
+
 ## Documentation
 
 | Audience | Guide |
@@ -100,7 +144,8 @@ elastic-reclaim/
 │   └── modules/sso/            # placeholder: later-phase OIDC design (not wired in)
 ├── proxy/                      # FastAPI OpenAI-to-EIS gateway (+ usage telemetry)
 │   └── app/
-├── scripts/                    # deploy.sh, dev-setup.sh
+├── scripts/                    # deploy.sh, dev-setup.sh, demo.sh, seed-memory.py
+├── eval/                       # retrieval evaluation harness + labelled query sets
 ├── docs/                       # platform-team.md, developer-onboarding.md
 └── opencode/                   # static OpenCode config template (dev-setup.sh generates the real one)
 ```
@@ -152,14 +197,10 @@ curl -H "Authorization: Bearer local-dev-token" http://localhost:8000/v1/models
 Before applying real infrastructure changes, run `terraform fmt -recursive`
 and `terraform validate` from `terraform/`.
 
-## Quickstart (platform team)
+## Onboarding other developers
 
 ```bash
-cd terraform && cp terraform.tfvars.example terraform.tfvars
-# fill in ec_api_key + ec_organization_id, then:
-terraform init && terraform apply
-cd .. && scripts/deploy.sh          # build, push, roll ECS, smoke test
-scripts/dev-setup.sh <username>     # per-developer config bundle
+scripts/dev-setup.sh bob
 ```
 
 The bundle contains an `eis-proxy.env` the developer must `source` in every
@@ -167,8 +208,33 @@ shell that runs OpenCode (the script prints the exact command, including a
 line to append to `~/.zshrc`). Skipping it is the most common setup failure -
 see [developer-onboarding.md](docs/developer-onboarding.md) step 3.
 
-Full operational detail (model catalog, dashboards, capture toggle, token
-rotation, costs, teardown): [docs/platform-team.md](docs/platform-team.md).
+## Agent memory
+
+Every captured exchange is indexed into a `semantic_text` field embedded by
+ELSER on EIS, and exposed to the assistant as an MCP tool (`recall_past_work`)
+served by the proxy itself. The model decides when to look something up; the
+proxy holds the Elasticsearch credential, so developers need none of their
+own. Recall is scoped to the calling user.
+
+```bash
+scripts/demo.sh                                   # see it work end to end
+python3 scripts/seed-memory.py --apply --user demo  # populate a fresh corpus
+python3 scripts/corpus-stats.py --format text       # what the streams contain
+python3 eval/run-eval.py --with-ablation            # score retrieval quality
+python3 eval/calibrate-floor.py                     # re-derive the relevance floor
+```
+
+Two things worth knowing before relying on it:
+
+- **Recall has a relevance floor** (`memory_min_score`, default 5.0), because
+  semantic search otherwise returns the nearest document however unrelated.
+  It is calibrated, not guessed - but ELSER scores are not calibrated
+  probabilities, so it is a mitigation rather than a guarantee. Re-derive it
+  with `eval/calibrate-floor.py` as your corpus grows.
+- **The corpus will contain your own work on the corpus.** Anything you ask
+  the agent about the gateway becomes a document in it. `corpus-stats.py`
+  classifies that as `meta` and every script takes `--since/--until/--user`
+  so measurements can be pinned to a clean window.
 
 ## Selecting models
 
