@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Seed the agent-memory corpus with a small set of realistic exchanges.
+"""Seed the agent-memory corpus with a realistic developer session.
 
 A fresh deployment has an empty memory index, so `recall_past_work` returns
 nothing and there is no way to see the feature work - or to run the
@@ -41,29 +41,58 @@ PREFERRED_MODELS = ("gemini-flash", "gpt-terra", "claude-sonnet", "gemini-pro")
 # hard block - --allow-expensive exists - but it should be a deliberate act.
 EXPENSIVE_MODELS = ("claude-opus", "gpt-sol", "gemini-pro")
 
-# Exchanges chosen to exercise the retrieval behaviour that matters rather
-# than to look impressive: distinct topics that a developer would plausibly
-# revisit, phrased as they would be in a real session. Each is a single-turn
-# question so the seeded corpus has clean prompt/response pairs.
+# A seeded corpus is only useful if it has the shape of a real one, so this
+# is modelled as a developer's working session rather than a list of
+# questions: several threads, each opening with a substantive question and
+# continuing with follow-ups.
 #
-# Deliberately *not* anaphoric ("summarize that"), because a seeded corpus
-# has no conversation for a follow-up to refer back to - those rows only
-# arise from genuine multi-turn use.
-SEED_PROMPTS = (
-    "What does the proxy do with the X-EIS-User header, and why is it "
-    "self-reported rather than authenticated?",
-    "Explain how per-request cost is calculated for a model with tiered "
-    "pricing, and where the tier boundary is applied.",
-    "How does the proxy translate an OpenAI chat-completions request into "
-    "Elastic's unified inference API?",
-    "What is written to the usage data stream versus the captures data "
-    "stream, and why are they separate?",
-    "How do I add a new model to the developer picker, and what has to "
-    "change besides the Terraform variable?",
-    "Why does agent memory collapse search results on a prompt hash?",
-    "What happens if the Elasticsearch telemetry write fails while a "
-    "completion is streaming?",
-    "How is the bearer token rotated, and what has to happen afterwards?",
+# The follow-ups are the point. "Summarise that in one sentence" is
+# meaningless on its own and is exactly the row that retrieval handles badly
+# - it is why memory documents carry the conversation's opening question as
+# a `topic`. A corpus of standalone questions would never exercise that
+# path, and an eval built on one would score far better than reality.
+#
+# Each thread is sent as a growing message list, so the proxy sees the same
+# conversation structure a coding agent produces.
+SEED_THREADS = (
+    (
+        "What does the proxy do with the X-EIS-User header, and why is it "
+        "self-reported rather than authenticated?",
+        "So what would it take to make that trustworthy?",
+        "Summarise that in one sentence.",
+    ),
+    (
+        "Explain how per-request cost is calculated for a model with tiered "
+        "pricing, and where the tier boundary is applied.",
+        "What happens to the figures if a model has no configured rate?",
+    ),
+    (
+        "How does the proxy translate an OpenAI chat-completions request "
+        "into Elastic's unified inference API?",
+        "Which parts of the OpenAI schema does it have to drop, and why?",
+        "Give me the short version I can put in a design doc.",
+    ),
+    (
+        "What is written to the usage data stream versus the captures data "
+        "stream, and why are they separate?",
+        "Which one should I query to find out what people are asking?",
+    ),
+    (
+        "How do I add a new model to the developer picker, and what has to "
+        "change besides the Terraform variable?",
+        "Does that need a redeploy of the proxy container?",
+    ),
+    (
+        "Why does agent memory collapse search results on a prompt hash?",
+        "What would recall look like without that?",
+    ),
+    (
+        "What happens if the Elasticsearch telemetry write fails while a "
+        "completion is streaming?",
+    ),
+    (
+        "How is the bearer token rotated, and what has to happen afterwards?",
+    ),
 )
 
 
@@ -166,17 +195,22 @@ def main() -> int:
 
     available = discover_models(base, token, args.user)
     model = choose_model(available, args.model, args.allow_expensive)
+    total_turns = sum(len(t) for t in SEED_THREADS)
 
     print(f"proxy  : {base}")
     print(f"model  : {model}")
     print(f"user   : {args.user}")
-    print(f"prompts: {len(SEED_PROMPTS)}")
+    print(f"threads: {len(SEED_THREADS)} conversations, {total_turns} turns")
 
     if not args.apply:
-        print("\nDry run. Prompts that would be sent:\n")
-        for i, prompt in enumerate(SEED_PROMPTS, 1):
-            print(f"  {i}. {prompt[:88]}{'...' if len(prompt) > 88 else ''}")
-        print("\nRe-run with --apply to send them.")
+        print("\nDry run. Conversations that would be sent:\n")
+        for i, thread in enumerate(SEED_THREADS, 1):
+            for j, prompt in enumerate(thread):
+                prefix = f"  {i}." if j == 0 else "     "
+                trimmed = prompt[:84] + ("..." if len(prompt) > 84 else "")
+                print(f"{prefix} {'' if j == 0 else '> '}{trimmed}")
+            print()
+        print("Re-run with --apply to send them.")
         return 0
 
     # Capture must be on, or the exchanges are answered and then forgotten -
@@ -187,51 +221,59 @@ def main() -> int:
     )
 
     failures = 0
-    for i, prompt in enumerate(SEED_PROMPTS, 1):
-        label = prompt[:60].replace("\n", " ")
-        try:
-            response = post(
-                f"{base}/chat/completions",
-                token,
-                args.user,
-                {
-                    "model": model,
-                    "messages": [{"role": "user", "content": prompt}],
-                    "stream": False,
-                },
-                args.timeout,
-            )
-            text = (
-                response.get("choices", [{}])[0]
-                .get("message", {})
-                .get("content", "")
-            )
-            usage = response.get("usage", {})
-            print(
-                f"  [{i}/{len(SEED_PROMPTS)}] ok   "
-                f"{usage.get('total_tokens', '?')} tok  {label}..."
-            )
-            if not text.strip():
-                # An empty answer produces no memory document - memory_event
-                # skips exchanges with no response text.
-                print("        (empty response - no memory document written)")
-        except urllib.error.HTTPError as exc:
-            failures += 1
-            detail = exc.read()[:200].decode(errors="ignore")
-            print(f"  [{i}/{len(SEED_PROMPTS)}] FAIL {exc.code}: {detail}")
-        except Exception as exc:  # noqa: BLE001
-            failures += 1
-            print(f"  [{i}/{len(SEED_PROMPTS)}] FAIL {exc}")
-        if i < len(SEED_PROMPTS):
+    sent = 0
+    for i, thread in enumerate(SEED_THREADS, 1):
+        # Grows across the thread, so follow-ups arrive with their history
+        # exactly as a real client would send them. This is what gives the
+        # memory document a `topic` distinct from its `prompt`.
+        messages: list[dict] = []
+        for j, prompt in enumerate(thread, 1):
+            messages.append({"role": "user", "content": prompt})
+            label = prompt[:56].replace("\n", " ")
+            marker = f"{i}.{j}"
+            try:
+                response = post(
+                    f"{base}/chat/completions",
+                    token,
+                    args.user,
+                    {"model": model, "messages": messages, "stream": False},
+                    args.timeout,
+                )
+                text = (
+                    response.get("choices", [{}])[0]
+                    .get("message", {})
+                    .get("content", "")
+                )
+                usage = response.get("usage", {})
+                sent += 1
+                print(
+                    f"  [{marker:>4}] ok   {usage.get('total_tokens', '?'):>6} tok  "
+                    f"{'> ' if j > 1 else ''}{label}..."
+                )
+                if text.strip():
+                    # Feed the answer back so the next turn is a genuine
+                    # follow-up rather than an isolated question.
+                    messages.append({"role": "assistant", "content": text})
+                else:
+                    # An empty answer produces no memory document -
+                    # memory_event skips exchanges with no response text.
+                    print("         (empty response - no memory document)")
+            except urllib.error.HTTPError as exc:
+                failures += 1
+                detail = exc.read()[:200].decode(errors="ignore")
+                print(f"  [{marker:>4}] FAIL {exc.code}: {detail}")
+                break  # the rest of the thread depends on this turn
+            except Exception as exc:  # noqa: BLE001
+                failures += 1
+                print(f"  [{marker:>4}] FAIL {exc}")
+                break
             time.sleep(args.delay)
 
-    print(
-        f"\ndone: {len(SEED_PROMPTS) - failures}/{len(SEED_PROMPTS)} seeded"
-    )
+    print(f"\ndone: {sent}/{total_turns} turns seeded ({failures} failed)")
     print(
         "memory is indexed asynchronously; allow a few seconds before "
         "querying. Verify with:\n"
-        "  python3 scripts/corpus-stats.py --format text"
+        f"  python3 scripts/corpus-stats.py --user {args.user} --format text"
     )
     return 1 if failures else 0
 

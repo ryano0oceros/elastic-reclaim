@@ -46,7 +46,9 @@ from corpus_lib import (  # noqa: E402
     MEMORY_STREAM,
     Elastic,
     ElasticError,
+    add_window_args,
     load_memory,
+    window_from_args,
 )
 
 QUERY_SET = Path(__file__).parent / "memory-queries.jsonl"
@@ -136,31 +138,23 @@ def sweep(positives: list[float], negatives: list[float]) -> list[dict]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", help="write the full sweep here")
-    parser.add_argument(
-        "--user",
-        help="restrict to one user's memory (default: whole genuine corpus)",
-    )
+    add_window_args(parser)
     args = parser.parse_args()
 
     try:
         es = Elastic()
-        genuine = sorted(
-            {
-                d["prompt_hash"]
-                for d in load_memory(es)
-                if d["corpus_class"] == CLASS_GENUINE
-                and (not args.user or d.get("user") == args.user)
-            }
-        )
+        window = window_from_args(args, classes=(CLASS_GENUINE,))
+        genuine = sorted({d["prompt_hash"] for d in load_memory(es, window)})
         if not genuine:
-            print("error: no genuine documents in the corpus", file=sys.stderr)
+            print(f"error: no documents match {window}", file=sys.stderr)
             return 1
         pool = {"terms": {"prompt_hash": genuine}}
 
         positives = load_positives()
         negatives = load_negatives()
+        print(f"\nwindow: {window}")
         print(
-            f"\ncorpus: {len(genuine)} genuine questions | "
+            f"corpus: {len(genuine)} genuine questions | "
             f"{len(positives)} positives | {len(negatives)} negatives\n"
         )
         pos_scores = [top_score(es, q, pool) for q in positives]

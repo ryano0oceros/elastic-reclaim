@@ -227,12 +227,123 @@ class Elastic:
         return out
 
 
-def load_memory(es: Elastic) -> list[dict]:
-    """Every memory document, each tagged with its corpus class."""
+class CorpusWindow:
+    """Which documents an analysis run should look at.
+
+    The live streams grow continuously, including while you are measuring
+    them - analysing the corpus through the agent writes new documents into
+    the corpus. A run with no window is therefore not reproducible: the same
+    command an hour later scores a different corpus, and figures quoted from
+    it go stale immediately.
+
+    A window pins the run. `--since`/`--until` bound it in time, `--user`
+    restricts it to one attribution, and both are recorded in the output so
+    a number can always be traced back to the slice that produced it.
+
+    The default is deliberately "everything": an operator asking what their
+    deployment contains wants the whole picture. Published figures and eval
+    runs should always pass a window.
+    """
+
+    def __init__(
+        self,
+        since: str | None = None,
+        until: str | None = None,
+        user: str | None = None,
+        classes: tuple[str, ...] = (),
+    ) -> None:
+        self.since = since
+        self.until = until
+        self.user = user
+        # Empty means "no class restriction"; callers that need a clean
+        # measurement pass (CLASS_GENUINE,).
+        self.classes = classes
+
+    def es_filter(self) -> list[dict]:
+        """Clauses for the parts a query can express (time and user).
+
+        Corpus class cannot go here - it is derived at read time by
+        classify(), not stored on the document - so it is applied in
+        `accepts` after the fetch.
+        """
+        clauses: list[dict] = []
+        bounds = {}
+        if self.since:
+            bounds["gte"] = self.since
+        if self.until:
+            bounds["lt"] = self.until
+        if bounds:
+            clauses.append({"range": {"@timestamp": bounds}})
+        if self.user:
+            clauses.append({"term": {"user": self.user}})
+        return clauses
+
+    def accepts(self, doc: dict) -> bool:
+        timestamp = doc.get("@timestamp", "")
+        if self.since and timestamp < self.since:
+            return False
+        if self.until and timestamp >= self.until:
+            return False
+        if self.user and doc.get("user") != self.user:
+            return False
+        if self.classes and doc.get("corpus_class") not in self.classes:
+            return False
+        return True
+
+    def describe(self) -> dict:
+        return {
+            "since": self.since,
+            "until": self.until,
+            "user": self.user,
+            "classes": list(self.classes) or None,
+        }
+
+    def __bool__(self) -> bool:
+        return bool(self.since or self.until or self.user or self.classes)
+
+    def __str__(self) -> str:
+        parts = []
+        if self.since or self.until:
+            parts.append(f"{self.since or 'start'}..{self.until or 'now'}")
+        if self.user:
+            parts.append(f"user={self.user}")
+        if self.classes:
+            parts.append(f"class={'|'.join(self.classes)}")
+        return "  ".join(parts) or "entire corpus (unpinned)"
+
+
+def add_window_args(parser) -> None:
+    """Shared CLI flags, so every script pins a corpus the same way."""
+    parser.add_argument(
+        "--since", help="ISO timestamp; ignore documents before it"
+    )
+    parser.add_argument(
+        "--until", help="ISO timestamp; ignore documents at or after it"
+    )
+    parser.add_argument(
+        "--user", help="restrict to one X-EIS-User attribution"
+    )
+
+
+def window_from_args(args, classes: tuple[str, ...] = ()) -> CorpusWindow:
+    return CorpusWindow(
+        since=getattr(args, "since", None),
+        until=getattr(args, "until", None),
+        user=getattr(args, "user", None),
+        classes=classes,
+    )
+
+
+def load_memory(es: Elastic, window: CorpusWindow | None = None) -> list[dict]:
+    """Memory documents in the window, each tagged with its corpus class."""
+    window = window or CorpusWindow()
+    filters = window.es_filter()
     hits = es.scan(
         MEMORY_STREAM,
         {
-            "query": {"match_all": {}},
+            "query": (
+                {"bool": {"filter": filters}} if filters else {"match_all": {}}
+            ),
             "_source": [
                 "@timestamp",
                 "user",
@@ -251,5 +362,6 @@ def load_memory(es: Elastic) -> list[dict]:
         source = dict(hit["_source"])
         source["_id"] = hit["_id"]
         source["corpus_class"] = classify(source.get("prompt"), source.get("topic"))
-        docs.append(source)
+        if window.accepts(source):
+            docs.append(source)
     return docs

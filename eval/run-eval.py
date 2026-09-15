@@ -45,7 +45,9 @@ from corpus_lib import (  # noqa: E402
     MEMORY_STREAM,
     Elastic,
     ElasticError,
+    add_window_args,
     load_memory,
+    window_from_args,
 )
 
 QUERY_SET = Path(__file__).parent / "memory-queries.jsonl"
@@ -203,13 +205,17 @@ def hybrid_rrf(es: Elastic, query: str, pool: dict, size: int = K) -> list[str]:
 # --------------------------------------------------------------------------
 
 
-def build_ablation_index(es: Elastic, inference_id: str) -> int:
+def build_ablation_index(es: Elastic, inference_id: str, window) -> int:
     """Rebuild the prompt-only ELSER index from the live corpus.
 
     Prompt-only embedding was this project's first mapping, abandoned after
     it returned confidently irrelevant results in manual testing. This
     reconstructs it so the decision can be quantified rather than assumed -
     and it does not straightforwardly lose, which is why it is kept.
+
+    Takes the same window as everything else. Building it from a different
+    set of documents than the live-stream strategies search is precisely the
+    confound described above.
     """
     try:
         es.request(f"/{ABLATION_INDEX}", method="DELETE")
@@ -231,7 +237,7 @@ def build_ablation_index(es: Elastic, inference_id: str) -> int:
         },
         method="PUT",
     )
-    docs = [d for d in load_memory(es) if d["corpus_class"] == CLASS_GENUINE]
+    docs = load_memory(es, window)
     lines = []
     for doc in docs:
         lines.append(json.dumps({"index": {"_index": ABLATION_INDEX}}))
@@ -342,25 +348,42 @@ def main() -> int:
         help="inference endpoint for the ablation index",
     )
     parser.add_argument("--show-misses", action="store_true")
+    add_window_args(parser)
     args = parser.parse_args()
 
     try:
         es = Elastic()
         queries = load_queries()
-        # The shared candidate pool: genuine documents only, identical for
-        # every strategy including the ablation index.
+        # Genuine documents only, inside whatever window was requested.
+        # Every strategy sees this same set - see genuine_filter above.
+        window = window_from_args(args, classes=(CLASS_GENUINE,))
         genuine_hashes = sorted(
-            {
-                d["prompt_hash"]
-                for d in load_memory(es)
-                if d["corpus_class"] == CLASS_GENUINE
-            }
+            {d["prompt_hash"] for d in load_memory(es, window)}
         )
+        if not genuine_hashes:
+            print(
+                f"error: no documents match {window}", file=sys.stderr
+            )
+            return 1
         pool = genuine_filter(genuine_hashes)
+        print(f"window: {window}", file=sys.stderr)
         print(
             f"candidate pool: {len(genuine_hashes)} distinct genuine questions",
             file=sys.stderr,
         )
+        # A query set labelled against documents outside the window cannot
+        # be scored fairly - its targets are simply absent. Warn rather than
+        # fail, since a partial overlap is still informative.
+        labelled = {
+            h for q in queries for h in q["relevant_prompt_hashes"]
+        }
+        missing = labelled - set(genuine_hashes)
+        if missing:
+            print(
+                f"warning: {len(missing)}/{len(labelled)} labelled targets "
+                "are outside this window; those queries cannot be answered",
+                file=sys.stderr,
+            )
         strategies = [
             ("bm25-prompt", lambda q: bm25(es, q, ["prompt"], pool)),
             (
@@ -371,7 +394,7 @@ def main() -> int:
             ("hybrid-rrf", lambda q: hybrid_rrf(es, q, pool)),
         ]
         if args.with_ablation:
-            count = build_ablation_index(es, args.inference_id)
+            count = build_ablation_index(es, args.inference_id, window)
             print(
                 f"built {ABLATION_INDEX} with {count} prompt-only docs",
                 file=sys.stderr,

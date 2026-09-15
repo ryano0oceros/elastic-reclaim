@@ -29,12 +29,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from corpus_lib import (  # noqa: E402
     CAPTURE_STREAM,
     CLASS_GENUINE,
-    MEMORY_STREAM,
     USAGE_STREAM,
     Elastic,
     ElasticError,
-    classify,
+    add_window_args,
     load_memory,
+    window_from_args,
 )
 
 # ELSER on EIS, from docs/reference/eis-pricing-2026-09-01.md. Sparse
@@ -50,18 +50,9 @@ ELSER_USD_PER_1M = 0.08
 CHARS_PER_TOKEN = 4
 
 
-def _range_filter(until: str | None, since: str | None) -> dict | None:
-    bounds = {}
-    if since:
-        bounds["gte"] = since
-    if until:
-        bounds["lt"] = until
-    return {"range": {"@timestamp": bounds}} if bounds else None
-
-
-def collect(es: Elastic, until: str | None, since: str | None) -> dict:
-    window = _range_filter(until, since)
-    query = window or {"match_all": {}}
+def collect(es: Elastic, window) -> dict:
+    filters = window.es_filter()
+    query = {"bool": {"filter": filters}} if filters else {"match_all": {}}
 
     # ---- usage stream: spend and tokens -----------------------------------
     usage = es.search(
@@ -89,14 +80,10 @@ def collect(es: Elastic, until: str | None, since: str | None) -> dict:
     usage_docs = usage["hits"]["total"]["value"]
 
     # ---- captures: the raw exchange count ---------------------------------
-    captures_total = es.count(CAPTURE_STREAM, query if window else None)
+    captures_total = es.count(CAPTURE_STREAM, query if filters else None)
 
     # ---- memory: the retrievable corpus, by class -------------------------
-    memory = load_memory(es)
-    if window:
-        lo = since or ""
-        hi = until or "9999"
-        memory = [d for d in memory if lo <= d.get("@timestamp", "") < hi]
+    memory = load_memory(es, window)
 
     by_class = Counter(d["corpus_class"] for d in memory)
     genuine = [d for d in memory if d["corpus_class"] == CLASS_GENUINE]
@@ -130,7 +117,7 @@ def collect(es: Elastic, until: str | None, since: str | None) -> dict:
     embed_usd_genuine = est_tokens_genuine / 1_000_000 * ELSER_USD_PER_1M
 
     return {
-        "window": {"since": since, "until": until},
+        "window": window.describe(),
         "spend": {
             "chat_completion_ecu": round(total_cost, 2),
             "embedding_usd_all": round(embed_usd, 6),
@@ -209,7 +196,8 @@ def as_text(stats: dict) -> str:
         "Corpus statistics",
         "=================",
         f"  window                 : {stats['window']['since'] or 'start'} "
-        f"-> {stats['window']['until'] or 'now'}",
+        f"-> {stats['window']['until'] or 'now'}"
+        + (f"  user={stats['window']['user']}" if stats["window"].get("user") else ""),
         f"  observed               : {v['first_seen']} .. {v['last_seen']}",
         "",
         "Volume",
@@ -243,16 +231,12 @@ def as_text(stats: dict) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--format", choices=("json", "text"), default="json")
-    parser.add_argument(
-        "--until",
-        help="ISO timestamp; exclude documents at or after it (reproducibility)",
-    )
-    parser.add_argument("--since", help="ISO timestamp; exclude documents before it")
+    add_window_args(parser)
     parser.add_argument("--out", help="write JSON here as well as stdout")
     args = parser.parse_args()
 
     try:
-        stats = collect(Elastic(), args.until, args.since)
+        stats = collect(Elastic(), window_from_args(args))
     except ElasticError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
