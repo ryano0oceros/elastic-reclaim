@@ -422,6 +422,20 @@ first if you need them.
   Needs a domain + ACM cert; see README "Future enhancements".
 - **SSO**: shared token + self-reported identity; see
   [terraform/modules/sso](../terraform/modules/sso/README.md). TLS first.
+  That document also records why ALB OIDC cannot simply be switched on -
+  it authenticates browser redirects, which OpenCode and MCP clients do not
+  follow - and lists the per-user-token alternative that needs no TLS.
+- **Recall has no relevance floor.** `semantic` returns the nearest
+  document however distant, so a question about something the corpus has
+  never covered still returns the closest few rows with a plausible score.
+  Measured on this deployment, an unrelated query ("kubernetes helm chart
+  rollout") scored *higher* than several genuinely relevant ones. Recall
+  results are suggestions, not evidence - and `zero_results` in the recall
+  telemetry currently means "the index is empty", not "nothing relevant".
+- **Team memory is not implemented, deliberately.** Recall is scoped to the
+  calling developer. Shared recall needs verified identity first (see SSO
+  above), plus a redaction pass: captures contain whatever developers
+  pasted, including secrets and customer names.
 - **Terraform state**: local, contains secrets. S3 backend before a second
   operator touches this; see README.
 - **`ec_elasticsearch_project` and `elasticstack_kibana_dashboard` are
