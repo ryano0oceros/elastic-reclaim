@@ -19,8 +19,8 @@ tfplan
 terraform/image_tag.auto.tfvars
 
 # Python
-proxy/__pycache__/
-proxy/**/__pycache__/
+__pycache__/
+**/__pycache__/
 proxy/.venv/
 proxy/*.egg-info/
 proxy/.pytest_cache/
@@ -36,3 +36,18 @@ opencode/.env
 dev-config-*/
 *.env
 !*.env.example
+
+# Authoring material, not product. Blog drafts, conference/issue pitches and
+# session planning notes are about this project rather than part of it, and
+# nothing here helps a developer deploy or run the stack. Kept locally so the
+# work is not lost; excluded so the public repository stays scoped to the
+# solution.
+docs/blog/
+docs/next-session-prompt.md
+docs/**/*-draft.md
+
+# Written by eval/run-eval.py from whatever corpus happened to exist at the
+# time. Measurements of one deployment's private conversation history, not a
+# fixture: regenerate rather than read someone else's.
+eval/results.json
+
