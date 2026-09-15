@@ -85,13 +85,12 @@ _HOUSEKEEPING_PATTERNS = (
 _META_PATTERNS = (
     r"who you are and what you're working on",
     r"^review all previous context",
-    r"^reframe this as what i've already built",
-    r"next-session-prompt",
     r"^summarize the unpushed changes",
     r"milestone \d",
     r"corpus-stats",
     r"run-eval",
     r"retrieval eval",
+    r"seed-memory",
 )
 
 
