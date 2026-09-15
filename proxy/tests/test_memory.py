@@ -178,18 +178,91 @@ def test_mcp_endpoint_is_served_at_the_mount_root(monkeypatch):
         assert "mcp-session-id" in {k.lower() for k in r.headers}
 
 
-# --- recall telemetry -----------------------------------------------------
+def _recall_settings():
+    return Settings(
+        elastic_api_key="k", eis_endpoint_url="https://e.example.com",
+        proxy_api_key="t", eis_model_map={"claude": "c"},
+    )
+
+
+# --- relevance floor ------------------------------------------------------
+#
+# `semantic` returns the nearest documents however distant, so without a
+# floor a question the corpus has never covered still comes back with
+# confident-looking matches.
+
+
+@pytest.mark.asyncio
+async def test_search_applies_the_relevance_floor():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"hits": {"hits": []}})
+
+    settings = _recall_settings()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        await search_memory(c, settings, user="alice", query="q", limit=5)
+
+    # Server-side, so weak hits are never transferred at all.
+    assert seen["body"]["min_score"] == settings.memory_min_score
+
+
+@pytest.mark.asyncio
+async def test_floor_can_be_disabled():
+    """Zero means no floor - the query must omit min_score entirely rather
+    than send 0, which would still exclude negative-scoring hits."""
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"hits": {"hits": []}})
+
+    settings = Settings(
+        elastic_api_key="k", eis_endpoint_url="https://e.example.com",
+        proxy_api_key="t", eis_model_map={"claude": "c"}, memory_min_score=0,
+    )
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        await search_memory(c, settings, user="alice", query="q", limit=5)
+
+    assert "min_score" not in seen["body"]
+
+
+@pytest.mark.asyncio
+async def test_filtered_out_results_read_as_new_ground_not_breakage():
+    """The model must treat an empty result as an answer, not as a fault to
+    retry around - otherwise it burns turns rephrasing the same query."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/_search"):
+            return httpx.Response(200, json={"hits": {"hits": []}})
+        return httpx.Response(201, json={})
+
+    settings = _recall_settings()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        mcp = build_mcp_server(lambda: c, settings)
+        out = await mcp.call_tool(
+            "recall_past_work", {"query": "kubernetes", "limit": 5},
+            context=_ctx({"x-eis-user": "alice"}),
+        )
+        await telemetry.drain()
+
+    text = str(out.content)
+    assert "No past conversations found" in text
+    assert "new ground" in text
+    # Must not read as an error - that is a different message entirely.
+    assert "failed" not in text.lower()
+
 #
 # Whether the model ever calls the tool, and whether it gets anything back,
 # cannot be answered from the memory index - these events are the only
 # record of it.
 
 
-def _recall_settings():
-    return Settings(
-        elastic_api_key="k", eis_endpoint_url="https://e.example.com",
-        proxy_api_key="t", eis_model_map={"claude": "c"},
-    )
+# --- recall telemetry -----------------------------------------------------
+#
+# Whether the model ever calls the tool, and whether it gets anything back,
+# cannot be answered from the memory index - these events are the only
+# record of it.
 
 
 @pytest.mark.asyncio

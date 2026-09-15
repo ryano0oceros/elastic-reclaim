@@ -47,6 +47,13 @@ async def search_memory(
                 "filter": [{"term": {"user": user}}],
             }
         },
+        # A relevance floor, not an optimisation. `semantic` returns the
+        # nearest documents however far away they are, so a question about
+        # something the corpus has never covered otherwise comes back with
+        # plausible-looking matches and a score the model cannot interpret.
+        # Applied server-side so weak hits are never transferred at all.
+        **({"min_score": settings.memory_min_score}
+           if settings.memory_min_score > 0 else {}),
         # One question produces many agent-loop requests; collapse so recall
         # returns distinct questions rather than the same one repeatedly.
         "collapse": {"field": "prompt_hash"},
@@ -145,7 +152,14 @@ def build_mcp_server(get_client, settings: Settings) -> MCPServer:
             status="success",
         )
         if not results:
-            return f"No past conversations found for {user!r} matching that topic."
+            # Distinguishes "you have no history on this" from "the feature
+            # is broken". The model should treat this as a real answer -
+            # nothing relevant was found - rather than retrying variations.
+            return (
+                f"No past conversations found for {user!r} matching that "
+                "topic. This looks like new ground; answer from scratch "
+                "rather than re-querying memory."
+            )
         lines = [f"{len(results)} past exchange(s) for {user!r}:\n"]
         for r in results:
             topic = r.get("topic")

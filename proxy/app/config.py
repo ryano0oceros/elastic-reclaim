@@ -45,6 +45,20 @@ class Settings(BaseSettings):
     # The query text is the developer's own words, so retention matches
     # captures rather than usage metadata.
     memory_recall_data_stream: str = "eis-agent-memory-recall"
+    # Minimum ELSER score for a memory hit to be shown to the model.
+    #
+    # `semantic` always returns the nearest documents, however distant, so
+    # without a floor a question the corpus has never covered still gets
+    # confident-looking answers. Calibrated against eval/memory-queries.jsonl
+    # plus a set of deliberately out-of-corpus questions: 5.0 keeps ~85% of
+    # genuine recalls while rejecting ~75% of unrelated ones (Youden J=0.60,
+    # the best available on that data).
+    #
+    # It is a blunt instrument. ELSER scores are not calibrated
+    # probabilities and shift with corpus size and query length, so this
+    # needs re-checking - eval/calibrate-floor.py recomputes it - and a
+    # genuinely novel question can still fall below it. Set to 0 to disable.
+    memory_min_score: float = 5.0
     # Host allowlist for the MCP endpoint. Empty (the default) disables
     # DNS-rebinding protection, which otherwise rejects every Host header
     # including the load balancer's. Set it to pin Hosts as defence in depth.
