@@ -35,8 +35,9 @@ variable "eis_models" {
     model_id is surfaced in the OpenCode picker alongside the alias, so the
     exact model in use is always visible.
 
-    Tiers: opus / pro / sol are the flagship (most capable, most expensive);
-    sonnet / flash / terra are the balanced everyday drivers.
+    Tiers: fable / astra / carbon are each provider's newest flagship;
+    opus / pro / sol the previous flagship generation; sonnet / flash /
+    terra the balanced everyday drivers.
 
     Valid model_id values:
     https://www.elastic.co/docs/explore-analyze/elastic-inference/eis-supported-models
@@ -45,15 +46,21 @@ variable "eis_models" {
   type        = map(string)
   default = {
     # Anthropic
+    claude-fable  = "anthropic-claude-5.1-fable"
     claude-opus   = "anthropic-claude-5-opus"
     claude-sonnet = "anthropic-claude-5-sonnet"
-    # Google
-    gemini-pro = "google-gemini-3.1-pro"
+    # Google. Gemini 4 ships as unranked codenames; the EIS docs do not say
+    # which is the flagship. Carbon is the platform team's pick.
+    gemini-carbon = "google-gemini-4-carbon"
+    gemini-pro    = "google-gemini-3.1-pro"
     # 3.7 Flash exists and is priced, but EIS rejects it for this org with
     # "Not authorized to use this model" - it is also absent from the
     # supported-models docs. 3.6 is the newest Flash actually available.
     gemini-flash = "google-gemini-3.6-flash"
-    # OpenAI - Sol is the flagship, Terra the Claude-Sonnet-equivalent tier
+    # OpenAI - Astra is the GPT-6 flagship tier; Sol the previous flagship,
+    # Terra the Claude-Sonnet-equivalent. Astra rejects token caps below 16,
+    # which only matters for synthetic probes.
+    gpt-astra = "openai-gpt-6.2-astra"
     gpt-sol   = "openai-gpt-5.6-sol"
     gpt-terra = "openai-gpt-5.6-terra"
   }
@@ -108,9 +115,9 @@ variable "model_pricing" {
     Per-model token rates for spend attribution, keyed by the same alias as
     eis_models. USD per 1,000,000 tokens; 1 ECU = $1.00 nominal.
 
-    Rates are Elastic list prices captured 2026-09-01 - see
-    docs/reference/eis-pricing-2026-09-01.md, the repo's copy of the Cloud
-    pricing table. Re-check both when rates or the catalog change; your
+    Rates are Elastic list prices captured 2026-09-01, plus the flagship
+    additions captured 2026-12-21 - see docs/reference/eis-pricing-2026-09-01.md,
+    the repo's copy of the Cloud pricing table. Re-check both when rates or the catalog change; your
     contract may differ from list.
 
     Optional tier_* fields model Elastic's prompt-size pricing: above
@@ -128,6 +135,11 @@ variable "model_pricing" {
     tier_output_per_1m    = optional(number)
   }))
   default = {
+    # Claude 5.1 Fable - flat
+    claude-fable = {
+      input_per_1m  = 15.00
+      output_per_1m = 70.00
+    }
     # Claude 5 Opus - flat
     claude-opus = {
       input_per_1m  = 7.50
@@ -137,6 +149,11 @@ variable "model_pricing" {
     claude-sonnet = {
       input_per_1m  = 3.00
       output_per_1m = 14.00
+    }
+    # Gemini 4 Carbon - flat
+    gemini-carbon = {
+      input_per_1m  = 6.00
+      output_per_1m = 28.00
     }
     # Gemini 3.1 Pro - steps up above 200K prompt tokens
     gemini-pro = {
@@ -150,6 +167,14 @@ variable "model_pricing" {
     gemini-flash = {
       input_per_1m  = 1.125
       output_per_1m = 5.25
+    }
+    # GPT-6.2 Astra (billed at GPT-6 Astra rates) - steps up above 272K
+    gpt-astra = {
+      input_per_1m          = 15.00
+      output_per_1m         = 70.00
+      tier_threshold_tokens = 272000
+      tier_input_per_1m     = 30.00
+      tier_output_per_1m    = 105.00
     }
     # GPT-5.6 Sol - steps up above 272K prompt tokens
     gpt-sol = {

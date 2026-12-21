@@ -60,11 +60,14 @@ short alias (what developers see in the picker) to an EIS `model_id`
 
 ```hcl
 eis_models = {
-  claude-opus   = "anthropic-claude-5-opus"     # flagship
+  claude-fable  = "anthropic-claude-5.1-fable"  # flagship
+  claude-opus   = "anthropic-claude-5-opus"     # previous flagship
   claude-sonnet = "anthropic-claude-5-sonnet"   # balanced (default)
-  gemini-pro    = "google-gemini-3.1-pro"       # flagship
+  gemini-carbon = "google-gemini-4-carbon"      # flagship
+  gemini-pro    = "google-gemini-3.1-pro"       # previous flagship
   gemini-flash  = "google-gemini-3.6-flash"     # fast
-  gpt-sol       = "openai-gpt-5.6-sol"          # flagship
+  gpt-astra     = "openai-gpt-6.2-astra"        # flagship
+  gpt-sol       = "openai-gpt-5.6-sol"          # previous flagship
   gpt-terra     = "openai-gpt-5.6-terra"        # balanced
 }
 ```
@@ -72,8 +75,12 @@ eis_models = {
 **Naming convention:** `<provider>-<that provider's tier name>`, with no
 version number. Bumping to a newer model is then a one-line change here that
 does not churn every developer's config; the exact model_id is still visible
-in the picker. `opus` / `pro` / `sol` are the flagship tier, `sonnet` /
-`flash` / `terra` the balanced everyday drivers.
+in the picker. `fable` / `astra` / `carbon` are each provider's newest
+flagship, `opus` / `pro` / `sol` the previous flagship generation, and
+`sonnet` / `flash` / `terra` the balanced everyday drivers. Gemini 4 ships as
+unranked codenames (Argon, Carbon, Hydrogen, Neon) - the EIS docs do not say
+which is the flagship, so `gemini-carbon` is a deliberate choice, not a
+documented fact.
 
 **New developers default to `default_model_alias`** (`claude-sonnet`), set
 explicitly rather than derived - alphabetical order would hand everyone
@@ -242,21 +249,27 @@ concept of which developer spent it. Spend is therefore *derived* at the
 proxy, where the identity and token counts are both known, using rates you
 supply. Figures are shown in **ECU** (1 ECU = $1.00 nominal).
 
-**Rates are Elastic list prices captured 2026-09-01**, kept in
+**Rates are Elastic list prices captured 2026-09-01** (flagship additions
+2026-12-21), kept in
 [docs/reference/eis-pricing-2026-09-01.md](reference/eis-pricing-2026-09-01.md) -
 the repo's copy of the Cloud pricing table, which is behind the console and
 not machine-readable. The defaults in `model_pricing` match that snapshot:
 
 | Alias | Model | Input | Output | Tier |
 |---|---|---|---|---|
+| `claude-fable` | Claude 5.1 Fable | $15.00 | $70.00 | none |
 | `claude-opus` | Claude 5 Opus | $7.50 | $35.00 | none |
 | `claude-sonnet` | Claude 5 Sonnet | $3.00 | $14.00 | none |
+| `gemini-carbon` | Gemini 4 Carbon | $6.00 | $28.00 | none |
 | `gemini-pro` | Gemini 3.1 Pro | $3.00 / $6.00 | $16.80 / $25.20 | >200K |
 | `gemini-flash` | Gemini 3.6 Flash | $1.125 | $5.25 | none |
+| `gpt-astra` | GPT-6.2 Astra | $15.00 / $30.00 | $70.00 / $105.00 | >272K |
 | `gpt-sol` | GPT-5.6 Sol | $7.50 / $15.00 | $42.00 / $63.00 | >272K |
 | `gpt-terra` | GPT-5.6 Terra | $3.00 / $6.00 | $16.80 / $25.20 | >272K |
 
-Spread is wide - `gpt-sol` output costs 8x `gemini-flash`. Watch the Cost &
+Spread is wide - `gpt-astra` output costs 13x `gemini-flash`, and the three
+flagships (`claude-fable`, `gpt-astra`, `gemini-carbon`) are the most
+expensive models in the catalog. Watch the Cost &
 Spend dashboard's per-model table if spend climbs unexpectedly.
 
 **Refresh them when prices or the model catalog change**, and when you do,

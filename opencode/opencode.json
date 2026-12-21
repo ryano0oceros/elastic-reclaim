@@ -13,17 +13,26 @@
         }
       },
       "models": {
+        "claude-fable": {
+          "name": "claude-fable (via EIS)"
+        },
         "claude-opus": {
           "name": "claude-opus (via EIS)"
         },
         "claude-sonnet": {
           "name": "claude-sonnet (via EIS)"
         },
+        "gemini-carbon": {
+          "name": "gemini-carbon (via EIS)"
+        },
         "gemini-flash": {
           "name": "gemini-flash (via EIS)"
         },
         "gemini-pro": {
           "name": "gemini-pro (via EIS)"
+        },
+        "gpt-astra": {
+          "name": "gpt-astra (via EIS)"
         },
         "gpt-sol": {
           "name": "gpt-sol (via EIS)"
