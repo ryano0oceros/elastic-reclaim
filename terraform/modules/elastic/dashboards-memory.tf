@@ -78,7 +78,7 @@ resource "elasticstack_kibana_dashboard" "memory_recall" {
           xy_chart_config = {
             title       = "Recall invocations over time"
             axis        = { y = { domain_json = jsonencode({ type = "fit" }) } }
-            decorations = {}
+            decorations = { show_end_zones = true }
             fitting     = { type = "none" }
             legend      = {}
             query       = { expression = "" }
@@ -106,7 +106,7 @@ resource "elasticstack_kibana_dashboard" "memory_recall" {
           xy_chart_config = {
             title       = "Hits vs misses (zero_results: true = found nothing relevant)"
             axis        = { y = { domain_json = jsonencode({ type = "fit" }) } }
-            decorations = {}
+            decorations = { show_end_zones = true }
             fitting     = { type = "none" }
             legend      = {}
             query       = { expression = "" }
@@ -180,7 +180,7 @@ resource "elasticstack_kibana_dashboard" "memory_recall" {
           xy_chart_config = {
             title       = "Average top score and hits returned"
             axis        = { y = { domain_json = jsonencode({ type = "fit" }) } }
-            decorations = {}
+            decorations = { show_end_zones = true }
             fitting     = { type = "none" }
             legend      = {}
             query       = { expression = "" }
@@ -209,7 +209,7 @@ resource "elasticstack_kibana_dashboard" "memory_recall" {
           xy_chart_config = {
             title       = "Recall latency p95 (ms)"
             axis        = { y = { domain_json = jsonencode({ type = "fit" }) } }
-            decorations = {}
+            decorations = { show_end_zones = true }
             fitting     = { type = "none" }
             legend      = {}
             query       = { expression = "" }
