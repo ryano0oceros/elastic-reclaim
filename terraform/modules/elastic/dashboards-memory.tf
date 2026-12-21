@@ -49,7 +49,7 @@ resource "elasticstack_kibana_dashboard" "memory_recall" {
 
   time_range       = { from = "now-30d", to = "now" }
   refresh_interval = { pause = false, value = 30000 }
-  query            = { language = "kql", text = "" }
+  query            = { language = "kql", expression = "" }
 
   panels = [
     {

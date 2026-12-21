@@ -124,7 +124,7 @@ resource "elasticstack_kibana_dashboard" "usage_adoption" {
 
   time_range       = { from = "now-7d", to = "now" }
   refresh_interval = { pause = false, value = 30000 }
-  query            = { language = "kql", text = "" }
+  query            = { language = "kql", expression = "" }
 
   panels = [
     {
@@ -323,7 +323,7 @@ resource "elasticstack_kibana_dashboard" "reliability" {
 
   time_range       = { from = "now-7d", to = "now" }
   refresh_interval = { pause = false, value = 30000 }
-  query            = { language = "kql", text = "" }
+  query            = { language = "kql", expression = "" }
 
   panels = [
     {
@@ -459,7 +459,7 @@ resource "elasticstack_kibana_dashboard" "query_analytics" {
 
   time_range       = { from = "now-7d", to = "now" }
   refresh_interval = { pause = false, value = 30000 }
-  query            = { language = "kql", text = "" }
+  query            = { language = "kql", expression = "" }
 
   panels = [
     {
@@ -578,7 +578,7 @@ resource "elasticstack_kibana_dashboard" "cost" {
 
   time_range       = { from = "now-30d", to = "now" }
   refresh_interval = { pause = false, value = 30000 }
-  query            = { language = "kql", text = "" }
+  query            = { language = "kql", expression = "" }
 
   panels = [
     {
