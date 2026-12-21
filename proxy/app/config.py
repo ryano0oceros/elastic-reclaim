@@ -35,6 +35,34 @@ class Settings(BaseSettings):
     capture_llm_traffic: bool = False
     usage_data_stream: str = "eis-proxy-usage"
     capture_data_stream: str = "eis-proxy-captures"
+    # Semantically searchable record of past exchanges, queried back by the
+    # MCP recall tool. Same content class as captures, same toggle.
+    memory_data_stream: str = "eis-agent-memory"
+    # One event per recall_past_work invocation: who asked, what they asked,
+    # how many hits came back. Written whenever the tool is called, including
+    # when capture is off - it records the *use* of memory, not its content,
+    # and "nobody calls the tool" is the answer worth knowing either way.
+    # The query text is the developer's own words, so retention matches
+    # captures rather than usage metadata.
+    memory_recall_data_stream: str = "eis-agent-memory-recall"
+    # Minimum ELSER score for a memory hit to be shown to the model.
+    #
+    # `semantic` always returns the nearest documents, however distant, so
+    # without a floor a question the corpus has never covered still gets
+    # confident-looking answers. Calibrated against eval/memory-queries.jsonl
+    # plus a set of deliberately out-of-corpus questions: 5.0 keeps ~85% of
+    # genuine recalls while rejecting ~75% of unrelated ones (Youden J=0.60,
+    # the best available on that data).
+    #
+    # It is a blunt instrument. ELSER scores are not calibrated
+    # probabilities and shift with corpus size and query length, so this
+    # needs re-checking - eval/calibrate-floor.py recomputes it - and a
+    # genuinely novel question can still fall below it. Set to 0 to disable.
+    memory_min_score: float = 5.0
+    # Host allowlist for the MCP endpoint. Empty (the default) disables
+    # DNS-rebinding protection, which otherwise rejects every Host header
+    # including the load balancer's. Set it to pin Hosts as defence in depth.
+    mcp_allowed_hosts: list[str] = []
 
     # Cost attribution. Maps a model alias to its rate per 1M tokens, e.g.
     # {"claude": {"input_per_1m": 4.5, "output_per_1m": 21.0}}. Rates are

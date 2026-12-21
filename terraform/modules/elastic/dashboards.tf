@@ -47,8 +47,10 @@ locals {
   xy_avg_messages  = jsonencode({ field = "message_count", operation = "average", axis = "y", color = { type = "auto" } })
   xy_avg_toolcalls = jsonencode({ field = "tool_call_count", operation = "average", axis = "y", color = { type = "auto" } })
 
-  # -- datatable rows (normalized form adds visible/alignment/color/click_filter) --
-  row_defaults   = { visible = true, alignment = "left", color = { type = "auto" }, click_filter = false }
+  # -- datatable rows (normalized form adds visible/alignment/click_filter) --
+  # Kibana 9.6 stopped returning color on terms rows; declaring it makes every
+  # apply fail with "inconsistent result after apply".
+  row_defaults   = { visible = true, alignment = "left", click_filter = false }
   row_user_top25 = jsonencode(merge({ operation = "terms", fields = ["user"], limit = 25, rank_by = { type = "metric", metric_index = 1, direction = "desc" } }, local.row_defaults))
   row_model      = jsonencode(merge({ operation = "terms", fields = ["model_alias"], limit = 10, rank_by = { type = "metric", metric_index = 0, direction = "desc" } }, local.row_defaults))
   row_status     = jsonencode(merge({ operation = "terms", fields = ["status"], limit = 5, rank_by = { type = "metric", metric_index = 0, direction = "desc" } }, local.row_defaults))
@@ -124,7 +126,7 @@ resource "elasticstack_kibana_dashboard" "usage_adoption" {
 
   time_range       = { from = "now-7d", to = "now" }
   refresh_interval = { pause = false, value = 30000 }
-  query            = { language = "kql", text = "" }
+  query            = { language = "kql", expression = "" }
 
   panels = [
     {
@@ -176,7 +178,7 @@ resource "elasticstack_kibana_dashboard" "usage_adoption" {
           xy_chart_config = {
             title       = "Daily active users"
             axis        = { y = { domain_json = jsonencode({ type = "fit" }) } }
-            decorations = {}
+            decorations = { show_end_zones = true }
             fitting     = { type = "none" }
             legend      = {}
             query       = { expression = "" }
@@ -200,7 +202,7 @@ resource "elasticstack_kibana_dashboard" "usage_adoption" {
           xy_chart_config = {
             title       = "Tokens over time by user"
             axis        = { y = { domain_json = jsonencode({ type = "fit" }) } }
-            decorations = {}
+            decorations = { show_end_zones = true }
             fitting     = { type = "none" }
             legend      = {}
             query       = { expression = "" }
@@ -225,7 +227,7 @@ resource "elasticstack_kibana_dashboard" "usage_adoption" {
           xy_chart_config = {
             title       = "Tokens over time by model"
             axis        = { y = { domain_json = jsonencode({ type = "fit" }) } }
-            decorations = {}
+            decorations = { show_end_zones = true }
             fitting     = { type = "none" }
             legend      = {}
             query       = { expression = "" }
@@ -323,7 +325,7 @@ resource "elasticstack_kibana_dashboard" "reliability" {
 
   time_range       = { from = "now-7d", to = "now" }
   refresh_interval = { pause = false, value = 30000 }
-  query            = { language = "kql", text = "" }
+  query            = { language = "kql", expression = "" }
 
   panels = [
     {
@@ -334,7 +336,7 @@ resource "elasticstack_kibana_dashboard" "reliability" {
           xy_chart_config = {
             title       = "Requests over time by outcome"
             axis        = { y = { domain_json = jsonencode({ type = "fit" }) } }
-            decorations = {}
+            decorations = { show_end_zones = true }
             fitting     = { type = "none" }
             legend      = {}
             query       = { expression = "" }
@@ -376,7 +378,7 @@ resource "elasticstack_kibana_dashboard" "reliability" {
           xy_chart_config = {
             title       = "p95 latency by model (ms)"
             axis        = { y = { domain_json = jsonencode({ type = "fit" }) } }
-            decorations = {}
+            decorations = { show_end_zones = true }
             fitting     = { type = "none" }
             legend      = {}
             query       = { expression = "" }
@@ -401,7 +403,7 @@ resource "elasticstack_kibana_dashboard" "reliability" {
           xy_chart_config = {
             title       = "Median time-to-first-byte by model (ms)"
             axis        = { y = { domain_json = jsonencode({ type = "fit" }) } }
-            decorations = {}
+            decorations = { show_end_zones = true }
             fitting     = { type = "none" }
             legend      = {}
             query       = { expression = "" }
@@ -459,7 +461,7 @@ resource "elasticstack_kibana_dashboard" "query_analytics" {
 
   time_range       = { from = "now-7d", to = "now" }
   refresh_interval = { pause = false, value = 30000 }
-  query            = { language = "kql", text = "" }
+  query            = { language = "kql", expression = "" }
 
   panels = [
     {
@@ -484,7 +486,7 @@ resource "elasticstack_kibana_dashboard" "query_analytics" {
           xy_chart_config = {
             title       = "Avg messages per request (conversation depth)"
             axis        = { y = { domain_json = jsonencode({ type = "fit" }) } }
-            decorations = {}
+            decorations = { show_end_zones = true }
             fitting     = { type = "none" }
             legend      = {}
             query       = { expression = "" }
@@ -508,7 +510,7 @@ resource "elasticstack_kibana_dashboard" "query_analytics" {
           xy_chart_config = {
             title       = "Avg tool calls per request by model"
             axis        = { y = { domain_json = jsonencode({ type = "fit" }) } }
-            decorations = {}
+            decorations = { show_end_zones = true }
             fitting     = { type = "none" }
             legend      = {}
             query       = { expression = "" }
@@ -578,7 +580,7 @@ resource "elasticstack_kibana_dashboard" "cost" {
 
   time_range       = { from = "now-30d", to = "now" }
   refresh_interval = { pause = false, value = 30000 }
-  query            = { language = "kql", text = "" }
+  query            = { language = "kql", expression = "" }
 
   panels = [
     {
@@ -682,7 +684,7 @@ resource "elasticstack_kibana_dashboard" "cost" {
           xy_chart_config = {
             title       = "Spend over time by model (ECU)"
             axis        = { y = { domain_json = jsonencode({ type = "fit" }) } }
-            decorations = {}
+            decorations = { show_end_zones = true }
             fitting     = { type = "none" }
             legend      = {}
             query       = { expression = "" }
@@ -724,7 +726,7 @@ resource "elasticstack_kibana_dashboard" "cost" {
           xy_chart_config = {
             title       = "Spend over time by user (ECU)"
             axis        = { y = { domain_json = jsonencode({ type = "fit" }) } }
-            decorations = {}
+            decorations = { show_end_zones = true }
             fitting     = { type = "none" }
             legend      = {}
             query       = { expression = "" }

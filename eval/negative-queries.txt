@@ -1,0 +1,30 @@
+# Out-of-corpus queries for calibrating the recall relevance floor.
+#
+# Plausible things a developer might ask a coding agent, about technology
+# this project has never touched. They must have no correct answer in the
+# memory corpus - that is what makes them negatives.
+#
+# Deliberately *not* nonsense. "asdfgh" would be trivially rejected and
+# would flatter the threshold; the hard case is a well-formed technical
+# question in a neighbouring domain, which is exactly what a developer
+# switching context actually asks.
+#
+# Keep these out of the corpus itself: do not paste them into a session
+# against a deployment whose capture is on, or they stop being negatives.
+
+how do I configure a kubernetes horizontal pod autoscaler
+best way to shard a postgres table by tenant id
+explain rust borrow checker lifetimes in struct fields
+set up a kafka consumer group with manual offset commits
+why is my react useEffect firing twice in strict mode
+configure nginx as a reverse proxy with websocket upgrade
+swift concurrency actor reentrancy problem
+how to tune jvm garbage collection for low latency
+write a bash script to rotate log files older than 7 days
+what is the time complexity of dijkstra with a fibonacci heap
+android jetpack compose recomposition performance
+debug a memory leak in a long-running go service
+set up mutual TLS between two grpc services
+convert a pandas dataframe groupby into a polars lazy query
+why does my docker build cache miss on every layer
+implement exponential backoff with jitter for a retry loop

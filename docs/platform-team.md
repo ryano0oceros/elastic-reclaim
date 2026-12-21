@@ -60,11 +60,14 @@ short alias (what developers see in the picker) to an EIS `model_id`
 
 ```hcl
 eis_models = {
-  claude-opus   = "anthropic-claude-5-opus"     # flagship
+  claude-fable  = "anthropic-claude-5.1-fable"  # flagship
+  claude-opus   = "anthropic-claude-5-opus"     # previous flagship
   claude-sonnet = "anthropic-claude-5-sonnet"   # balanced (default)
-  gemini-pro    = "google-gemini-3.1-pro"       # flagship
+  gemini-carbon = "google-gemini-4-carbon"      # flagship
+  gemini-pro    = "google-gemini-3.1-pro"       # previous flagship
   gemini-flash  = "google-gemini-3.6-flash"     # fast
-  gpt-sol       = "openai-gpt-5.6-sol"          # flagship
+  gpt-astra     = "openai-gpt-6.2-astra"        # flagship
+  gpt-sol       = "openai-gpt-5.6-sol"          # previous flagship
   gpt-terra     = "openai-gpt-5.6-terra"        # balanced
 }
 ```
@@ -72,8 +75,12 @@ eis_models = {
 **Naming convention:** `<provider>-<that provider's tier name>`, with no
 version number. Bumping to a newer model is then a one-line change here that
 does not churn every developer's config; the exact model_id is still visible
-in the picker. `opus` / `pro` / `sol` are the flagship tier, `sonnet` /
-`flash` / `terra` the balanced everyday drivers.
+in the picker. `fable` / `astra` / `carbon` are each provider's newest
+flagship, `opus` / `pro` / `sol` the previous flagship generation, and
+`sonnet` / `flash` / `terra` the balanced everyday drivers. Gemini 4 ships as
+unranked codenames (Argon, Carbon, Hydrogen, Neon) - the EIS docs do not say
+which is the flagship, so `gemini-carbon` is a deliberate choice, not a
+documented fact.
 
 **New developers default to `default_model_alias`** (`claude-sonnet`), set
 explicitly rather than derived - alphabetical order would hand everyone
@@ -197,6 +204,30 @@ Three dashboards are provisioned in the project's Kibana
 | **EIS Proxy - Reliability & Performance** | Error rate, p95 latency, TTFB per model | Measured at the proxy, includes EIS time |
 | **EIS Proxy - Query Analytics** | What developers ask, conversation depth, tool use | Content panels need `capture_requests=true` |
 | **EIS Proxy - Cost & Spend (ECU)** | Inference spend by model and user, chargeback tables | Derived from `model_pricing`; set real rates first |
+| **EIS Proxy - Agent Memory Recall** | Whether the assistant uses memory, and whether it finds anything | Empty until `recall_past_work` is called; see below |
+
+**Reading the memory recall dashboard.** Defined separately in
+[dashboards-memory.tf](../terraform/modules/elastic/dashboards-memory.tf) so
+it cannot disturb the four above. One row per recall invocation.
+
+The panel worth reading weekly is **zero-result queries** - topics a
+developer expected to find and did not. That is where the corpus is thin,
+and it is more actionable than any aggregate rate.
+
+Two caveats when interpreting it:
+
+- A zero result means *nothing cleared the relevance floor*
+  (`memory_min_score`, default 5.0), not *nothing exists*. Without the floor
+  every query returns something, however unrelated.
+- **The floor is a mitigation, not a guarantee.** ELSER scores are not
+  calibrated probabilities. Measured here, an out-of-corpus question about
+  Kubernetes still scored 18.25 - higher than genuinely relevant
+  questions - because the corpus contains infrastructure vocabulary. Expect
+  some irrelevant hits to survive, and re-derive the threshold with
+  `python3 eval/calibrate-floor.py` as the corpus grows.
+
+The **average top score** panel is the early warning for that: a steady
+decline means the floor is due a re-run.
 
 **Which model actually ran.** Aliases carry no version, so `model_alias`
 alone cannot tell you what served a request once an alias is repointed.
@@ -218,21 +249,27 @@ concept of which developer spent it. Spend is therefore *derived* at the
 proxy, where the identity and token counts are both known, using rates you
 supply. Figures are shown in **ECU** (1 ECU = $1.00 nominal).
 
-**Rates are Elastic list prices captured 2026-09-01**, kept in
+**Rates are Elastic list prices captured 2026-09-01** (flagship additions
+2026-12-21), kept in
 [docs/reference/eis-pricing-2026-09-01.md](reference/eis-pricing-2026-09-01.md) -
 the repo's copy of the Cloud pricing table, which is behind the console and
 not machine-readable. The defaults in `model_pricing` match that snapshot:
 
 | Alias | Model | Input | Output | Tier |
 |---|---|---|---|---|
+| `claude-fable` | Claude 5.1 Fable | $15.00 | $70.00 | none |
 | `claude-opus` | Claude 5 Opus | $7.50 | $35.00 | none |
 | `claude-sonnet` | Claude 5 Sonnet | $3.00 | $14.00 | none |
+| `gemini-carbon` | Gemini 4 Carbon | $6.00 | $28.00 | none |
 | `gemini-pro` | Gemini 3.1 Pro | $3.00 / $6.00 | $16.80 / $25.20 | >200K |
 | `gemini-flash` | Gemini 3.6 Flash | $1.125 | $5.25 | none |
+| `gpt-astra` | GPT-6.2 Astra | $15.00 / $30.00 | $70.00 / $105.00 | >272K |
 | `gpt-sol` | GPT-5.6 Sol | $7.50 / $15.00 | $42.00 / $63.00 | >272K |
 | `gpt-terra` | GPT-5.6 Terra | $3.00 / $6.00 | $16.80 / $25.20 | >272K |
 
-Spread is wide - `gpt-sol` output costs 8x `gemini-flash`. Watch the Cost &
+Spread is wide - `gpt-astra` output costs 13x `gemini-flash`, and the three
+flagships (`claude-fable`, `gpt-astra`, `gemini-carbon`) are the most
+expensive models in the catalog. Watch the Cost &
 Spend dashboard's per-model table if spend climbs unexpectedly.
 
 **Refresh them when prices or the model catalog change**, and when you do,
@@ -294,6 +331,86 @@ Things worth knowing:
 - **Scope**: EIS inference only. The Serverless project's VCU compute charge
   is a separate line item and is not represented here.
 
+## Agent memory (semantic recall)
+
+The same captured exchanges that feed Query Analytics are also indexed into
+`eis-agent-memory`, where a `semantic_text` field embeds them via EIS ELSER
+(`.elser-2-elastic`). The proxy exposes them to OpenCode as an MCP tool at
+`/mcp`, so the assistant can look up prior work instead of re-deriving it.
+
+Gated by the same `capture_requests` toggle - it is the same content class -
+with 90-day retention (longer than captures' 30d, since memory is only
+useful if it reaches back past what you have forgotten).
+
+```bash
+# developers get it automatically; dev-setup.sh writes the mcp block and
+# the EIS_MCP_URL env var into their bundle
+scripts/dev-setup.sh alice
+```
+
+In a session: *"have I asked about telemetry.py before?"* → the model calls
+`recall_past_work`, which semantic-searches that developer's own history.
+
+### Seeding a fresh deployment
+
+A new project's memory index is empty, so recall returns nothing until
+people have used the proxy for a while. To demonstrate the feature (or to
+have something for the retrieval eval to score) seed it:
+
+```bash
+set -a; source dev-config-alice/eis-proxy.env; set +a
+python3 scripts/seed-memory.py                      # dry run - prints the plan
+python3 scripts/seed-memory.py --apply --user demo
+```
+
+Seeding defaults to the cheapest available alias (`gemini-flash`) and
+refuses a flagship model without `--allow-expensive`. This is throwaway
+traffic that exists only to populate an index - at list prices the same
+eight exchanges cost about 6.7x more on `claude-opus`, and the seeded
+content is no better for it. Attribute it to a `--user` you can filter out
+later rather than to a real developer.
+
+Requires `capture_requests = true`; memory documents are written from the
+same path as captures.
+
+### Measuring the corpus
+
+```bash
+python3 scripts/corpus-stats.py --format text   # spend, volume, amplification
+python3 eval/run-eval.py                        # retrieval quality
+```
+
+`corpus-stats.py` classifies traffic (genuine / synthetic smoke tests /
+meta-work / client housekeeping) and reports each separately - it never
+deletes. `eval/run-eval.py` scores retrieval strategies against
+`eval/memory-queries.jsonl`; re-run it after changing the memory mapping or
+the recall query. That query set paraphrases your developers' real
+questions, so it is **gitignored and kept per deployment** - build your own,
+or use the seeded corpus and `eval/session-queries.jsonl`, which ship with
+the repo and reproduce without any private data. Both read Elasticsearch credentials from Terraform state,
+or from `ES_URL` + `ES_API_KEY` if you set them.
+
+Operational notes:
+
+- **Recall is scoped to the calling developer** (`term` filter on `user`).
+  One person's prompts are not another's to browse. The user comes from the
+  same self-reported `X-EIS-User` header as usage attribution, so it selects
+  whose history to read - it does not authenticate. The bearer token is what
+  authorizes the call. SSO would fix both together.
+- **Results collapse on a prompt hash.** One developer question drives many
+  requests inside an agent loop - measured amplification on this deployment
+  is roughly 7-9 captured exchanges per distinct question - so uncollapsed
+  recall returns the same item repeatedly. `scripts/corpus-stats.py` reports
+  the current ratio.
+- **Embedding spend does not appear in the Cost & Spend dashboard.**
+  `semantic_text` embeds inside Elasticsearch at ingest, not through the
+  proxy, so those tokens bypass the proxy's telemetry and show up only in
+  Elastic billing under the `Inference` dimension. ELSER is cheap
+  ($0.08/1M tokens against $3-$35 for chat), but the gap is real.
+- **Retention is enforced by the data stream lifecycle**, so turning capture
+  off stops new memory but does not erase existing memory. Delete the data
+  stream if you need that.
+
 ## Request capture (query analytics)
 
 Off by default. To record full request messages + response text:
@@ -345,6 +462,20 @@ first if you need them.
   Needs a domain + ACM cert; see README "Future enhancements".
 - **SSO**: shared token + self-reported identity; see
   [terraform/modules/sso](../terraform/modules/sso/README.md). TLS first.
+  That document also records why ALB OIDC cannot simply be switched on -
+  it authenticates browser redirects, which OpenCode and MCP clients do not
+  follow - and lists the per-user-token alternative that needs no TLS.
+- **Recall has no relevance floor.** `semantic` returns the nearest
+  document however distant, so a question about something the corpus has
+  never covered still returns the closest few rows with a plausible score.
+  Measured on this deployment, an unrelated query ("kubernetes helm chart
+  rollout") scored *higher* than several genuinely relevant ones. Recall
+  results are suggestions, not evidence - and `zero_results` in the recall
+  telemetry currently means "the index is empty", not "nothing relevant".
+- **Team memory is not implemented, deliberately.** Recall is scoped to the
+  calling developer. Shared recall needs verified identity first (see SSO
+  above), plus a redaction pass: captures contain whatever developers
+  pasted, including secrets and customer names.
 - **Terraform state**: local, contains secrets. S3 backend before a second
   operator touches this; see README.
 - **`ec_elasticsearch_project` and `elasticstack_kibana_dashboard` are

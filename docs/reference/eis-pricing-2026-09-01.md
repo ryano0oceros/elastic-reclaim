@@ -58,6 +58,24 @@ Note the earlier placeholder of $4.50/$21 for all three was the **General
 Purpose LLM v1/v2** rate (the "Other" provider section), which is what the
 default EIS endpoint uses — not the rate for any of these named models.
 
+## Flagship additions - captured 2026-12-21
+
+Rows copied from the Cloud pricing table on **2026-12-21** for the three
+flagship aliases added then. The table lists **GPT-6 Astra**; the catalog
+routes `gpt-astra` to **GPT-6.2 Astra** and assumes the 6.2 point release
+bills at the GPT-6 Astra rates. Re-check if a separate 6.2 row appears.
+
+| Model | Token tier | Price (USD / 1M) |
+|---|---|---|
+| Claude 5.1 Fable - Chat Completion - Input | | 15.0000 |
+| Claude 5.1 Fable - Chat Completion - Output | | 70.0000 |
+| Gemini 4 Carbon - Chat Completion - Input | | 6.0000 |
+| Gemini 4 Carbon - Chat Completion - Output | | 28.0000 |
+| GPT-6 Astra - Chat Completion - Input | <=272k | 15.0000 |
+| GPT-6 Astra - Chat Completion - Input | >272k | 30.0000 |
+| GPT-6 Astra - Chat Completion - Output | <=272k | 70.0000 |
+| GPT-6 Astra - Chat Completion - Output | >272k | 105.0000 |
+
 ---
 
 ## Full table
