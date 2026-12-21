@@ -51,6 +51,13 @@ from corpus_lib import (  # noqa: E402
 )
 
 QUERY_SET = Path(__file__).parent / "memory-queries.jsonl"
+MISSING_QUERY_SET = """eval/memory-queries.jsonl is not in the repository: it holds paraphrases
+of real developer questions, so each deployment keeps its own locally
+(gitignored). Write one per line as
+  {"query": "...", "relevant_prompt_hashes": ["<prompt_hash>", ...]}
+or run against the reproducible seeded corpus instead:
+  python3 scripts/seed-memory.py --apply --user devsession
+  python3 eval/run-eval.py --user devsession --queries eval/session-queries.jsonl"""
 # Prompt-only ablation index. A plain index rather than a data stream: it is
 # derived, disposable, and rebuilt from the corpus on demand.
 ABLATION_INDEX = "eval-memory-prompt-only"
@@ -363,6 +370,8 @@ def main() -> int:
 
     try:
         es = Elastic()
+        if not args.queries.exists():
+            parser.error(f"{args.queries} not found.\n\n{MISSING_QUERY_SET}")
         queries = load_queries(args.queries)
         # Genuine documents only, inside whatever window was requested.
         # Every strategy sees this same set - see genuine_filter above.

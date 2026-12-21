@@ -384,7 +384,10 @@ python3 eval/run-eval.py                        # retrieval quality
 meta-work / client housekeeping) and reports each separately - it never
 deletes. `eval/run-eval.py` scores retrieval strategies against
 `eval/memory-queries.jsonl`; re-run it after changing the memory mapping or
-the recall query. Both read Elasticsearch credentials from Terraform state,
+the recall query. That query set paraphrases your developers' real
+questions, so it is **gitignored and kept per deployment** - build your own,
+or use the seeded corpus and `eval/session-queries.jsonl`, which ship with
+the repo and reproduce without any private data. Both read Elasticsearch credentials from Terraform state,
 or from `ES_URL` + `ES_API_KEY` if you set them.
 
 Operational notes:

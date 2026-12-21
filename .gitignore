@@ -51,3 +51,7 @@ docs/**/*-draft.md
 # fixture: regenerate rather than read someone else's.
 eval/results.json
 
+
+# Labelled paraphrases of real developer questions, for the retrieval eval
+# against a live corpus. Private to each deployment; never commit it.
+eval/memory-queries.jsonl

@@ -57,6 +57,13 @@ NEGATIVE_SET = Path(__file__).parent / "negative-queries.txt"
 
 def load_positives() -> list[str]:
     out = []
+    if not QUERY_SET.exists():
+        raise SystemExit(
+            "eval/memory-queries.jsonl not found. It is a private, per-deployment\n"
+            "query set of paraphrased real questions and is gitignored; create\n"
+            "one locally (see eval/run-eval.py --help) to calibrate against\n"
+            "your own corpus."
+        )
     for line in QUERY_SET.read_text().splitlines():
         line = line.strip()
         if not line:
