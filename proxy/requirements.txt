@@ -1,7 +1,7 @@
-fastapi==0.141.1
-uvicorn[standard]==0.52.4
-httpx==0.28.1
-pydantic==2.13.5
-pydantic-settings==2.15.0
+fastapi==0.168.3
+uvicorn[standard]==0.58.0
+httpx==0.29.0
+pydantic==2.14.4
+pydantic-settings==2.16.4
 # MCP server for the agent-memory recall tool (app/memory.py).
-mcp==2.2.0
+mcp==2.4.0
